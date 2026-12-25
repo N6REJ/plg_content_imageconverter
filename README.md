@@ -17,6 +17,7 @@ Files are processed locally in the browser using HTML5 Canvas and never uploaded
 - **Configurable defaults:** Administrators can choose the default output format, SVG render size, quality, ICO dimensions, brightness, and whether the About section is shown.
 - **Smart Search friendly:** The shortcode is stripped from `com_finder` indexer output, and the converter assets are only added to pages that actually use the shortcode.
 - **Automatic updates:** The plugin manifest points to the repository's `updates.xml` feed, and GitHub Actions packages releases.
+- **Enabled on install:** A fresh installation automatically enables the plugin, so the shortcode works right away.
 
 ## Supported Formats
 
@@ -50,7 +51,7 @@ Files are processed locally in the browser using HTML5 Canvas and never uploaded
 
 1. Download the latest installable ZIP (for example, `plg_content_imageconverter_2026.12.24.zip`) from the [Releases page](https://github.com/N6REJ/plg_content_imageconverter/releases).
 2. In Joomla Administrator, go to **System → Install → Upload Package File** and install the ZIP.
-3. Go to **System → Plugins**, locate **Image Converter** in the Content group, and make sure it is enabled.
+3. The plugin is enabled automatically on a fresh installation. To check, go to **System → Plugins**, locate **Image Converter** in the Content group, and make sure it is enabled. Updates keep whatever enabled/disabled state you already chose.
 4. Add `{imageconverter}` to an article and save it.
 
 Alternatively, install from the command line:
@@ -121,6 +122,64 @@ In Joomla Administrator, go to **System → Plugins → Image Converter** and op
 | Default Brightness | `default_brightness` | `0` | Initial brightness adjustment (-100 darker to 100 lighter; 0 leaves the image unchanged). |
 | Show About Section | `show_about` | `Yes` | Show the explanatory About section above the converter. |
 
+## Customizing Text and Layout
+
+There are three levels of customization, from simplest to most advanced.
+
+### Per-Article Attributes
+
+The shortcode accepts optional attributes for each converter instance:
+
+| Attribute | Example | Description |
+| --- | --- | --- |
+| `title` | `title="Texture Tools"` | Replaces the converter heading for this instance. |
+| `subtitle` | `subtitle="Convert textures for your mod."` | Replaces the line under the heading. |
+| `about` | `about="0"` | `1`, `true`, or `yes` shows the About section; `0`, `false`, `no`, or `off` hides it. Other values are ignored. |
+
+```text
+{imageconverter title="Texture Tools" subtitle="Convert textures for your mod." about="0"}
+```
+
+- Plain text is HTML-escaped automatically, so quotes and angle brackets are safe.
+- Use single or double quotes around values that contain spaces.
+- Unknown attributes are ignored. If an attribute is repeated, the last value wins.
+- Attributes that are not set fall back to the language strings and plugin options.
+
+### Language Overrides
+
+All front-end text uses `PLG_CONTENT_IMAGECONVERTER_*` language keys, including the heading, subtitle, About section, buttons, and messages shown by the converter's JavaScript. To change them without editing plugin files:
+
+1. In Joomla Administrator, go to **System → Site Languages → Overrides** (or **Language → Overrides** in older menus).
+2. Select the site language your visitors use, then search for `PLG_CONTENT_IMAGECONVERTER_`.
+3. Edit the strings and save.
+
+Joomla stores these in `language/overrides/<tag>.override.ini` (for example `en-US.override.ini`), which survives plugin updates. You can also add lines to that file manually:
+
+```ini
+PLG_CONTENT_IMAGECONVERTER_HEADING="Texture Converter"
+PLG_CONTENT_IMAGECONVERTER_SUBHEADING="Convert images in your browser."
+```
+
+Overrides apply to the language of the active site. Make sure the override file matches the site language (check **System → Site Languages**), because an override in another language file has no effect.
+
+Some strings contain placeholders such as `%s` or `%1$s`. Keep them in translated text, because the converter fills them in at runtime.
+
+### Template Override for Structure
+
+To change the markup itself, copy the layout into your template:
+
+```text
+templates/<your-template>/html/plg_content_imageconverter/default.php
+```
+
+Edit the copy in your template. Joomla uses it instead of the plugin's `tmpl/default.php`. Keep these items in place, because the JavaScript and styles depend on them:
+
+- The `data-tga-app` attribute on the root `<div class="tga-app">` element, and its `data-tga-messages` attribute.
+- The `data-tga="..."` hooks (for example `dropzone`, `file-input`, `download-single`) and the `tga-*` classes.
+- The unique IDs built from `$uid`, which keep multiple converters on one page independent.
+
+Template overrides are never removed by plugin updates, so review your copy after updating the plugin, because new fields or hooks may be added to the default layout.
+
 ## Privacy and Browser Notes
 
 - Conversion happens entirely in the visitor's browser. Files are read with the File API, drawn to Canvas elements, and exported as local downloads; they are never submitted to the server or stored anywhere.
@@ -174,6 +233,7 @@ plg_content_imageconverter/
 │       └── ImageConverter.php
 ├── tmpl/
 │   └── default.php
+├── script.php
 ├── CHANGELOG.md
 ├── LICENSE
 ├── README.md

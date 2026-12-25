@@ -28,15 +28,16 @@ final class ImageConverter extends CMSPlugin implements SubscriberInterface
     protected $autoloadLanguage = true;
 
     /**
-     * Matches {imageconverter} and strips a wrapping paragraph when the
-     * shortcode is the only content inside it.
+     * Matches {imageconverter} and optional title/subtitle/about attributes,
+     * and strips a wrapping paragraph when the shortcode is the only content
+     * inside it.
      *
      * @var    string
      * @since  2026.12.24
      */
-    private const SHORTCODE = '#<p\b[^>]*>\s*\{\s*imageconverter\s*\}\s*</p>|\{\s*imageconverter\s*\}#i';
+    private const SHORTCODE = '#<p\b[^>]*>\s*\{\s*imageconverter(?P<wrappedAttrs>(?:\s+[^{}<>]*)?)\s*\}\s*</p>|\{\s*imageconverter(?P<bareAttrs>(?:\s+[^{}<>]*)?)\s*\}#i';
 
-    private const HAS_SHORTCODE = '#\{\s*imageconverter\s*\}#i';
+    private const HAS_SHORTCODE = '#\{\s*imageconverter(?:\s+[^{}<>]*)?\s*\}#i';
 
     private const FORMATS = ['tga', 'png', 'jpg', 'webp', 'bmp', 'ico', 'svg'];
 
@@ -91,14 +92,26 @@ final class ImageConverter extends CMSPlugin implements SubscriberInterface
             'defaultIcoSize'     => $this->defaultIcoSize(),
             'defaultBrightness'  => $this->defaultBrightness(),
             'showAbout'          => (bool) $this->params->get('show_about', 1),
+            'customTitle'        => '',
+            'customSubtitle'     => '',
         ];
 
         $article->text = (string) preg_replace_callback(
             self::SHORTCODE,
-            function () use ($data): string {
+            function (array $matches) use ($data): string {
                 $this->instanceCount++;
 
-                return $this->renderLayout($data + ['instance' => $this->instanceCount]);
+                $attrSource = ($matches['wrappedAttrs'] ?? '') !== ''
+                    ? $matches['wrappedAttrs']
+                    : ($matches['bareAttrs'] ?? '');
+
+                return $this->renderLayout(
+                    array_merge(
+                        $data,
+                        $this->parseShortcodeAttributes($attrSource),
+                        ['instance' => $this->instanceCount]
+                    )
+                );
             },
             $article->text
         );
@@ -154,6 +167,57 @@ final class ImageConverter extends CMSPlugin implements SubscriberInterface
         }
 
         return $version ? (string) $version : '1';
+    }
+
+    /**
+     * Parses the supported per-instance shortcode attributes:
+     * title="...", subtitle="..." and about="1|0".
+     */
+    private function parseShortcodeAttributes(string $attributes): array
+    {
+        $attributes = trim($attributes);
+
+        if ($attributes === '') {
+            return [];
+        }
+
+        preg_match_all(
+            '/([a-zA-Z][a-zA-Z0-9_-]*)\s*=\s*(?|"([^"]*)"|\'([^\']*)\'|([^\s"\']+))/u',
+            $attributes,
+            $matches,
+            PREG_SET_ORDER
+        );
+
+        $values = [];
+
+        foreach ($matches as $match) {
+            $name  = strtolower($match[1]);
+            $value = html_entity_decode(trim($match[2] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            if (\in_array($name, ['title', 'subtitle', 'about'], true)) {
+                $values[$name] = $value;
+            }
+        }
+
+        $overrides = [];
+
+        if (isset($values['title']) && $values['title'] !== '') {
+            $overrides['customTitle'] = $values['title'];
+        }
+
+        if (isset($values['subtitle']) && $values['subtitle'] !== '') {
+            $overrides['customSubtitle'] = $values['subtitle'];
+        }
+
+        if (isset($values['about']) && $values['about'] !== '') {
+            $about = filter_var($values['about'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+            if ($about !== null) {
+                $overrides['showAbout'] = $about;
+            }
+        }
+
+        return $overrides;
     }
 
     private function renderLayout(array $data): string

@@ -50,6 +50,67 @@
     const singleCtx = singleCanvas.getContext('2d');
     const DEFAULT_SVG_RENDER_SIZE = 1024;
 
+    const fallbackMessages = {
+      selectValid: 'Please select valid image files (PNG, JPG, WebP, BMP, TGA, GIF, ICO, SVG).',
+      readError: 'Could not read %1$s: %2$s',
+      resizeError: 'Could not resize %1$s: %2$s',
+      tgaUnsupported: 'Unsupported TGA format (supports 24/32-bit uncompressed or RLE).',
+      svgRenderFailed: 'The SVG could not be rendered by the browser.',
+      svgRasterizeFailed: 'SVG content could not be rasterized (it may reference external files).',
+      fileReadFailed: 'Could not read file.',
+      removeTitle: 'Remove',
+      downloadSingle: 'Convert & Download .%1$s',
+      downloadItem: 'Download .%1$s',
+      buildingZip: 'Building ZIP (%1$s files)...'
+    };
+
+    let messages = fallbackMessages;
+
+    try {
+      const parsedMessages = JSON.parse(root.dataset.tgaMessages || '{}');
+      if (parsedMessages && typeof parsedMessages === 'object') {
+        messages = Object.assign({}, fallbackMessages);
+        Object.keys(parsedMessages).forEach(function(key) {
+          if (typeof parsedMessages[key] === 'string' && parsedMessages[key] !== '') {
+            messages[key] = parsedMessages[key];
+          }
+        });
+      }
+    } catch (err) {
+      messages = fallbackMessages;
+    }
+
+    function formatMessage(template, args) {
+      let sequential = 0;
+
+      return String(template).replace(/%(\d+\$)?s/g, function(match, numbered) {
+        if (numbered) {
+          const index = parseInt(numbered, 10) - 1;
+          return args[index] !== undefined ? String(args[index]) : match;
+        }
+
+        const index = sequential++;
+        return args[index] !== undefined ? String(args[index]) : match;
+      });
+    }
+
+    function getMessage(key, ...args) {
+      const template = messages[key] || fallbackMessages[key] || key;
+      return formatMessage(template, args);
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, function(character) {
+        return {
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;'
+        }[character];
+      });
+    }
+
     let loadedItems = [];
 
     if (svgRenderSizeSelect) {
@@ -78,7 +139,7 @@
       }
 
       const extLabel = fmt.toUpperCase();
-      downloadSingleBtn.textContent = 'Convert & Download .' + extLabel;
+      downloadSingleBtn.textContent = getMessage('downloadSingle', extLabel);
       updateBatchLabels(fmt);
     }
 
@@ -94,7 +155,7 @@
           nameEl.textContent = item.baseName + '.' + fmt;
         }
         if (btnEl) {
-          btnEl.textContent = 'Download .' + fmt.toUpperCase();
+          btnEl.textContent = getMessage('downloadItem', fmt.toUpperCase());
         }
       });
     }
@@ -191,7 +252,7 @@
       const bytesPerPixel = bpp / 8;
 
       if ((imageType !== 2 && imageType !== 10) || (bpp !== 24 && bpp !== 32)) {
-        throw new Error('Unsupported TGA format (supports 24/32-bit uncompressed or RLE).');
+        throw new Error(getMessage('tgaUnsupported'));
       }
 
       const canvas = document.createElement('canvas');
@@ -316,7 +377,7 @@
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error || new Error('Could not read file.'));
+        reader.onerror = () => reject(reader.error || new Error(getMessage('fileReadFailed')));
         reader.readAsText(file);
       });
     }
@@ -325,7 +386,7 @@
       return new Promise((resolve, reject) => {
         const img = new Image();
         img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('The SVG could not be rendered by the browser.'));
+        img.onerror = () => reject(new Error(getMessage('svgRenderFailed')));
         img.src = src;
       });
     }
@@ -384,7 +445,7 @@
       try {
         origData = offCtx.getImageData(0, 0, width, height);
       } catch (err) {
-        throw new Error('SVG content could not be rasterized (it may reference external files).');
+        throw new Error(getMessage('svgRasterizeFailed'));
       }
 
       return { width, height, originalImageData: origData, canvas: offCanvas };
@@ -419,7 +480,7 @@
           rasterizeSvg(item.sourceSvg, targetSize)
             .then(rendered => ({ item, rendered }))
             .catch(err => {
-              alert('Could not resize ' + item.origName + ': ' + err.message);
+              alert(getMessage('resizeError', item.origName, err.message));
               return null;
             })
         ));
@@ -447,7 +508,7 @@
       );
 
       if (!validFiles.length) {
-        alert('Please select valid image files (PNG, JPG, WebP, BMP, TGA, GIF, ICO, SVG).');
+        alert(getMessage('selectValid'));
         return;
       }
 
@@ -461,7 +522,7 @@
             loadSvgItem(file, baseName)
               .then(resolve)
               .catch(err => {
-                alert('Could not read ' + file.name + ': ' + err.message);
+                alert(getMessage('readError', file.name, err.message));
                 resolve(null);
               });
             return;
@@ -482,7 +543,7 @@
                   canvas: decoded.canvas
                 });
               } catch (err) {
-                alert('Could not read ' + file.name + ': ' + err.message);
+                alert(getMessage('readError', file.name, err.message));
                 resolve(null);
               }
             };
@@ -577,13 +638,13 @@
           const dlOneBtn = document.createElement('button');
           dlOneBtn.type = 'button';
           dlOneBtn.className = 'tga-btn-sm';
-          dlOneBtn.textContent = 'Download .' + fmt.toUpperCase();
+          dlOneBtn.textContent = getMessage('downloadItem', fmt.toUpperCase());
           dlOneBtn.onclick = () => downloadSingleItem(item);
 
           const removeBtn = document.createElement('button');
           removeBtn.type = 'button';
           removeBtn.className = 'tga-btn-del';
-          removeBtn.title = 'Remove';
+          removeBtn.title = getMessage('removeTitle');
           removeBtn.textContent = '×';
           removeBtn.onclick = () => {
             loadedItems = loadedItems.filter(x => x.id !== item.id);
@@ -788,7 +849,7 @@
 
       const originalHTML = downloadZipBtn.innerHTML;
       downloadZipBtn.disabled = true;
-      downloadZipBtn.innerHTML = '<span class="tga-spinner"></span>Building ZIP (' + loadedItems.length + ' files)...';
+      downloadZipBtn.innerHTML = '<span class="tga-spinner"></span>' + escapeHtml(getMessage('buildingZip', loadedItems.length));
 
       setTimeout(async function() {
         try {
