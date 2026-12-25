@@ -5,7 +5,7 @@
  * plg_content_imageconverter content plugin.
  */
 .tga-app {
-  max-width: 760px;
+  max-width: 100%;
   margin: 30px auto;
   padding: 32px;
   background: #ffffff;
@@ -19,7 +19,7 @@
   box-sizing: border-box;
 }
 .tga-about {
-  max-width: 760px;
+  max-width: 100%;
   margin: 24px auto;
   padding: 0 12px;
   color: #475569;
