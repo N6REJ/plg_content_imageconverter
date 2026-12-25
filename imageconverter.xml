@@ -2,12 +2,12 @@
 <extension type="plugin" group="content" method="upgrade">
 	<name>PLG_CONTENT_IMAGECONVERTER</name>
 	<author>N6REJ</author>
-	<creationDate>2026 December 24</creationDate>
+	<creationDate>2026 December 25</creationDate>
 	<copyright>Copyright (C) 2026 N6REJ</copyright>
 	<license>GNU General Public License version 3 or later; see LICENSE</license>
 	<authorEmail>troy@hallhome.us</authorEmail>
 	<authorUrl>https://hallhome.us</authorUrl>
-	<version>2026.12.24</version>
+	<version>2026.12.25</version>
 	<description>PLG_CONTENT_IMAGECONVERTER_XML_DESCRIPTION</description>
 	<scriptfile>script.php</scriptfile>
 	<namespace path="src">N6REJ\Plugin\Content\ImageConverter</namespace>

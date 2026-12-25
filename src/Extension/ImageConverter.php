@@ -3,7 +3,7 @@
 /**
  * Image Converter
  *
- * @version     2026.12.24
+ * @version     2026.12.25
  * @package     Image Converter
  * @author      N6REJ
  * @email       troy@hallhome.us
