@@ -1,0 +1,19 @@
+# Jetbrains
+/*.iml
+/.idea
+
+# Visual Studio
+.vscode/
+.vs/
+.vsc/
+
+# Qodo
+.qodo
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+*.zip
+/build/
+/dist/

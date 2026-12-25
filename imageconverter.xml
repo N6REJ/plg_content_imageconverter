@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="content" method="upgrade">
+	<name>PLG_CONTENT_IMAGECONVERTER</name>
+	<author>N6REJ</author>
+	<creationDate>2026 December 24</creationDate>
+	<copyright>Copyright (C) 2026 N6REJ</copyright>
+	<license>GNU General Public License version 3 or later; see LICENSE</license>
+	<authorEmail>troy@hallhome.us</authorEmail>
+	<authorUrl>https://hallhome.us</authorUrl>
+	<version>2026.12.24</version>
+	<description>PLG_CONTENT_IMAGECONVERTER_XML_DESCRIPTION</description>
+	<namespace path="src">N6REJ\Plugin\Content\ImageConverter</namespace>
+	<files plugin="imageconverter">
+		<folder plugin="imageconverter">services</folder>
+		<folder>src</folder>
+		<folder>tmpl</folder>
+		<folder>language</folder>
+		<filename>imageconverter.xml</filename>
+		<filename>LICENSE</filename>
+		<filename>index.html</filename>
+	</files>
+	<media folder="media" destination="plg_content_imageconverter">
+		<folder>css</folder>
+		<folder>js</folder>
+		<filename>index.html</filename>
+	</media>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_content_imageconverter.ini</language>
+		<language tag="en-GB">en-GB/plg_content_imageconverter.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic" label="PLG_CONTENT_IMAGECONVERTER_FIELDSET_DEFAULTS">
+				<field
+					name="default_format"
+					type="list"
+					label="PLG_CONTENT_IMAGECONVERTER_DEFAULT_FORMAT_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_DEFAULT_FORMAT_DESC"
+					default="tga"
+					validate="options"
+				>
+					<option value="tga">PLG_CONTENT_IMAGECONVERTER_FORMAT_TGA</option>
+					<option value="png">PLG_CONTENT_IMAGECONVERTER_FORMAT_PNG</option>
+					<option value="jpg">PLG_CONTENT_IMAGECONVERTER_FORMAT_JPG</option>
+					<option value="webp">PLG_CONTENT_IMAGECONVERTER_FORMAT_WEBP</option>
+					<option value="bmp">PLG_CONTENT_IMAGECONVERTER_FORMAT_BMP</option>
+					<option value="ico">PLG_CONTENT_IMAGECONVERTER_FORMAT_ICO</option>
+					<option value="svg">PLG_CONTENT_IMAGECONVERTER_FORMAT_SVG</option>
+				</field>
+				<field
+					name="default_svg_size"
+					type="list"
+					label="PLG_CONTENT_IMAGECONVERTER_DEFAULT_SVG_SIZE_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_DEFAULT_SVG_SIZE_DESC"
+					default="1024"
+					validate="options"
+				>
+					<option value="256">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_256</option>
+					<option value="512">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_512</option>
+					<option value="1024">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_1024</option>
+					<option value="2048">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_2048</option>
+					<option value="4096">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_4096</option>
+					<option value="original">PLG_CONTENT_IMAGECONVERTER_SVG_SIZE_ORIGINAL</option>
+				</field>
+				<field
+					name="default_quality"
+					type="number"
+					label="PLG_CONTENT_IMAGECONVERTER_DEFAULT_QUALITY_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_DEFAULT_QUALITY_DESC"
+					default="90"
+					min="10"
+					max="100"
+					step="1"
+					filter="integer"
+				/>
+				<field
+					name="default_ico_size"
+					type="list"
+					label="PLG_CONTENT_IMAGECONVERTER_DEFAULT_ICO_SIZE_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_DEFAULT_ICO_SIZE_DESC"
+					default="32"
+					validate="options"
+				>
+					<option value="16">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_16</option>
+					<option value="32">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_32</option>
+					<option value="48">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_48</option>
+					<option value="64">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_64</option>
+					<option value="128">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_128</option>
+					<option value="256">PLG_CONTENT_IMAGECONVERTER_ICO_SIZE_256</option>
+				</field>
+				<field
+					name="default_brightness"
+					type="number"
+					label="PLG_CONTENT_IMAGECONVERTER_DEFAULT_BRIGHTNESS_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_DEFAULT_BRIGHTNESS_DESC"
+					default="0"
+					min="-100"
+					max="100"
+					step="1"
+					filter="integer"
+				/>
+				<field
+					name="show_about"
+					type="radio"
+					label="PLG_CONTENT_IMAGECONVERTER_SHOW_ABOUT_LABEL"
+					description="PLG_CONTENT_IMAGECONVERTER_SHOW_ABOUT_DESC"
+					default="1"
+					class="btn-group btn-group-yesno"
+				>
+					<option value="1">JYES</option>
+					<option value="0">JNO</option>
+				</field>
+			</fieldset>
+		</fields>
+	</config>
+	<updateservers>
+		<server type="extension" priority="1" name="Image Converter Updates">https://raw.githubusercontent.com/N6REJ/plg_content_imageconverter/main/updates.xml</server>
+	</updateservers>
+</extension>
