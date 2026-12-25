@@ -5,6 +5,9 @@
  *
  * @package     Image Converter
  * @subpackage  plg_content_imageconverter
+ * @author      N6REJ
+ * @copyright   Copyright (C) 2026 N6REJ
+ * @license     GNU General Public License version 3 or later; see LICENSE
  *
  * @var   int     $instance
  * @var   string  $defaultFormat
