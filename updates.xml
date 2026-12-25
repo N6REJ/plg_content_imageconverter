@@ -6,13 +6,13 @@
     <element>imageconverter</element>
     <type>plugin</type>
     <folder>content</folder>
-    <version>2026.12.25</version>
+    <version>2026.12.25.1</version>
     <infourl title="GitHub Repository">https://github.com/N6REJ/plg_content_imageconverter</infourl>
     <downloads>
-      <downloadurl type="full" format="zip">https://github.com/N6REJ/plg_content_imageconverter/releases/download/2026.12.25/plg_content_imageconverter_2026.12.25.zip</downloadurl>
+      <downloadurl type="full" format="zip">https://github.com/N6REJ/plg_content_imageconverter/releases/download/2026.12.25.1/plg_content_imageconverter_2026.12.25.1.zip</downloadurl>
     </downloads>
     <client>site</client>
     <targetplatform name="joomla" version="(5|6).*" />
-    <sha256>2d383b29c7ad3e52d17854e1bafbdb715780e8002a3d4d6527c490a795f47fe4</sha256>
+    <sha256>f26626c1feada1a23456f622361304cf3afff80269bf58e0e4cbdb9a20b5ca81</sha256>
   </update>
 </updates>
