@@ -575,8 +575,9 @@
           entry.item.height = entry.rendered.height;
           entry.item.originalImageData = entry.rendered.originalImageData;
           entry.item.canvas = entry.rendered.canvas;
-          entry.item.adjustedPercent = null;
-          entry.item.adjustedData = null;
+          entry.item.thumbSource = null;
+          entry.item.thumbAdjustedPercent = null;
+          entry.item.thumbAdjustedData = null;
         });
         renderWorkspace();
       } finally {
@@ -652,7 +653,12 @@
                 finish(null);
               }
             };
-            reader.onerror = () => finish(null);
+            reader.onerror = () => {
+              if (requestId === loadRequestId) {
+                alert(getMessage('readError', file.name, (reader.error && reader.error.message) || getMessage('fileReadFailed')));
+              }
+              finish(null);
+            };
             reader.readAsArrayBuffer(file);
           } else {
             const reader = new FileReader();
@@ -702,7 +708,12 @@
               };
               img.src = event.target.result;
             };
-            reader.onerror = () => finish(null);
+            reader.onerror = () => {
+              if (requestId === loadRequestId) {
+                alert(getMessage('readError', file.name, (reader.error && reader.error.message) || getMessage('fileReadFailed')));
+              }
+              finish(null);
+            };
             reader.readAsDataURL(file);
           }
         });
@@ -733,6 +744,11 @@
         downloadSingleBtn.classList.remove('tga-hidden');
         downloadZipBtn.classList.add('tga-hidden');
 
+        loadedItems.forEach(other => {
+          other.previewCanvas = null;
+          other.previewCtx = null;
+        });
+
         singleCanvas.width = item.width;
         singleCanvas.height = item.height;
         singleCtx.putImageData(getAdjustedImageData(item, percent), 0, 0);
@@ -753,10 +769,11 @@
           const thumbWrap = document.createElement('div');
           thumbWrap.className = 'tga-item-thumb tga-checker';
           const thumbCanvas = document.createElement('canvas');
-          thumbCanvas.width = item.width;
-          thumbCanvas.height = item.height;
+          const thumbData = getThumbAdjustedImageData(item, percent);
+          thumbCanvas.width = thumbData.width;
+          thumbCanvas.height = thumbData.height;
           const thumbCtx = thumbCanvas.getContext('2d');
-          thumbCtx.putImageData(getAdjustedImageData(item, percent), 0, 0);
+          thumbCtx.putImageData(thumbData, 0, 0);
           item.previewCanvas = thumbCanvas;
           item.previewCtx = thumbCtx;
           thumbWrap.appendChild(thumbCanvas);
@@ -812,14 +829,23 @@
       }
       loadedItems.forEach(item => {
         if (item.previewCtx) {
-          item.previewCtx.putImageData(getAdjustedImageData(item, percent), 0, 0);
+          item.previewCtx.putImageData(getThumbAdjustedImageData(item, percent), 0, 0);
         }
+      });
+    }
+
+    let previewFrameId = 0;
+    function schedulePreviewUpdate() {
+      if (previewFrameId) return;
+      previewFrameId = requestAnimationFrame(() => {
+        previewFrameId = 0;
+        applyInstantPreviewFilter();
       });
     }
 
     brightnessRange.addEventListener('input', function() {
       brightnessNumber.value = this.value;
-      applyInstantPreviewFilter();
+      schedulePreviewUpdate();
     });
 
     brightnessNumber.addEventListener('input', function() {
@@ -828,7 +854,7 @@
       if (val < -100) val = -100;
       if (val > 100) val = 100;
       brightnessRange.value = val;
-      applyInstantPreviewFilter();
+      schedulePreviewUpdate();
     });
 
     function computeAdjustedImageData(ctx, origData, percent) {
@@ -840,22 +866,18 @@
 
       if (percent > 0) {
         for (let i = 0; i < len; i += 4) {
-          dst.set([
-            Math.round(src.at(i)     + (255 - src.at(i))     * factor),
-            Math.round(src.at(i + 1) + (255 - src.at(i + 1)) * factor),
-            Math.round(src.at(i + 2) + (255 - src.at(i + 2)) * factor),
-            src.at(i + 3)
-          ], i);
+          dst[i]     = Math.round(src[i]     + (255 - src[i])     * factor);
+          dst[i + 1] = Math.round(src[i + 1] + (255 - src[i + 1]) * factor);
+          dst[i + 2] = Math.round(src[i + 2] + (255 - src[i + 2]) * factor);
+          dst[i + 3] = src[i + 3];
         }
       } else if (percent < 0) {
         const keep = 1 - factor;
         for (let i = 0; i < len; i += 4) {
-          dst.set([
-            Math.round(src.at(i)     * keep),
-            Math.round(src.at(i + 1) * keep),
-            Math.round(src.at(i + 2) * keep),
-            src.at(i + 3)
-          ], i);
+          dst[i]     = Math.round(src[i]     * keep);
+          dst[i + 1] = Math.round(src[i + 1] * keep);
+          dst[i + 2] = Math.round(src[i + 2] * keep);
+          dst[i + 3] = src[i + 3];
         }
       } else {
         dst.set(src);
@@ -864,12 +886,37 @@
       return output;
     }
 
-    function getAdjustedImageData(item, percent) {
-      if (item.adjustedPercent !== percent || !item.adjustedData) {
-        item.adjustedData = computeAdjustedImageData(item.canvas.getContext('2d'), item.originalImageData, percent);
-        item.adjustedPercent = percent;
+    const THUMB_MAX_DIMENSION = 256;
+
+    function getThumbSource(item) {
+      if (!item.thumbSource) {
+        const scale = Math.min(1, THUMB_MAX_DIMENSION / Math.max(item.width, item.height));
+        const w = Math.max(1, Math.round(item.width * scale));
+        const h = Math.max(1, Math.round(item.height * scale));
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.width = w;
+        thumbCanvas.height = h;
+        const thumbCtx = thumbCanvas.getContext('2d');
+        thumbCtx.imageSmoothingQuality = 'high';
+        thumbCtx.drawImage(item.canvas, 0, 0, w, h);
+        item.thumbSource = thumbCtx.getImageData(0, 0, w, h);
       }
-      return item.adjustedData;
+      return item.thumbSource;
+    }
+
+    function getThumbAdjustedImageData(item, percent) {
+      if (percent === 0) return getThumbSource(item);
+      if (item.thumbAdjustedPercent !== percent || !item.thumbAdjustedData) {
+        const source = getThumbSource(item);
+        item.thumbAdjustedData = computeAdjustedImageData(item.canvas.getContext('2d'), source, percent);
+        item.thumbAdjustedPercent = percent;
+      }
+      return item.thumbAdjustedData;
+    }
+
+    function getAdjustedImageData(item, percent) {
+      if (percent === 0) return item.originalImageData;
+      return computeAdjustedImageData(item.canvas.getContext('2d'), item.originalImageData, percent);
     }
 
     function getSuffix() {
@@ -975,7 +1022,12 @@
       }
 
       if (fmt === 'webp') {
-        const webpBlob = await canvasToBlobAsync(baseCanvas, 'image/webp', quality);
+        let webpBlob = null;
+        try {
+          webpBlob = await canvasToBlobAsync(baseCanvas, 'image/webp', quality);
+        } catch (err) {
+          webpBlob = null;
+        }
         if (webpBlob && webpBlob.type === 'image/webp') {
           return { blob: webpBlob, ext: 'webp' };
         }
