@@ -49,12 +49,30 @@
 
     const singleCtx = singleCanvas.getContext('2d');
     const DEFAULT_SVG_RENDER_SIZE = 1024;
+    const MAX_IMAGE_DIMENSION = 8192;
+    const MAX_IMAGE_PIXELS = 16000000;
+
+    function validateImageDimensions(width, height) {
+      const totalPixels = width * height;
+      if (!(width > 0 && height > 0) ||
+          width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION ||
+          totalPixels > MAX_IMAGE_PIXELS) {
+        const mp = (totalPixels / 1000000).toFixed(1);
+        const maxMp = MAX_IMAGE_PIXELS / 1000000;
+        throw new Error(getMessage('imageTooLarge', width + 'x' + height, mp, MAX_IMAGE_DIMENSION, maxMp));
+      }
+    }
 
     const fallbackMessages = {
       selectValid: 'Please select valid image files (PNG, JPG, WebP, BMP, TGA, GIF, ICO, SVG).',
       readError: 'Could not read %1$s: %2$s',
       resizeError: 'Could not resize %1$s: %2$s',
       tgaUnsupported: 'Unsupported TGA format (supports 24/32-bit uncompressed or RLE).',
+      imageTooLarge: 'Image %1$s (%2$s MP) exceeds the limit of %3$s px per side and %4$s MP total.',
+      encodeFailed: 'Could not encode image as %1$s.',
+      webpFallback: 'WebP encoding is not available in this browser; saving as PNG instead.',
+      downloadError: 'Could not convert %1$s: %2$s',
+      zipError: 'Could not build ZIP archive: %1$s',
       svgRenderFailed: 'The SVG could not be rendered by the browser.',
       svgRasterizeFailed: 'SVG content could not be rasterized (it may reference external files).',
       fileReadFailed: 'Could not read file.',
@@ -112,6 +130,20 @@
     }
 
     let loadedItems = [];
+    let loadRequestId = 0;
+    let webpFallbackWarned = false;
+    const pendingFileLoads = new Set();
+
+    function createAbortError() {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      return err;
+    }
+
+    function cancelPendingFileLoads() {
+      pendingFileLoads.forEach(cancel => cancel());
+      pendingFileLoads.clear();
+    }
 
     if (svgRenderSizeSelect) {
       svgRenderSizeSelect.addEventListener('change', function () {
@@ -167,6 +199,8 @@
     });
 
     function resetAllFiles() {
+      loadRequestId++;
+      cancelPendingFileLoads();
       loadedItems = [];
       pngInput.value = '';
       brightnessRange.value = 0;
@@ -249,11 +283,14 @@
       const bpp = view.getUint8(16);
       const descriptor = view.getUint8(17);
       const topToBottom = (descriptor & 0x20) !== 0;
+      const rightToLeft = (descriptor & 0x10) !== 0;
       const bytesPerPixel = bpp / 8;
 
       if ((imageType !== 2 && imageType !== 10) || (bpp !== 24 && bpp !== 32)) {
         throw new Error(getMessage('tgaUnsupported'));
       }
+
+      validateImageDimensions(width, height);
 
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -268,7 +305,8 @@
       const totalPixels = width * height;
 
       function writePixel(pIndex, b, g, r, a) {
-        const x = pIndex % width;
+        const col = pIndex % width;
+        const x = rightToLeft ? (width - 1 - col) : col;
         const row = Math.floor(pIndex / width);
         const y = topToBottom ? row : (height - 1 - row);
         const dstPos = (y * width + x) * 4;
@@ -372,21 +410,48 @@
       return svgText.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
     }
 
-    function readFileText(file) {
-      if (typeof file.text === 'function') return file.text();
+    function readFileText(file, signal) {
+      if (signal && signal.aborted) return Promise.reject(createAbortError());
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error || new Error(getMessage('fileReadFailed')));
+        const onAbort = () => {
+          reader.onload = null;
+          reader.onerror = null;
+          if (reader.readyState === FileReader.LOADING) reader.abort();
+          reject(createAbortError());
+        };
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        reader.onload = () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          resolve(String(reader.result));
+        };
+        reader.onerror = () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          reject(reader.error || new Error(getMessage('fileReadFailed')));
+        };
         reader.readAsText(file);
       });
     }
 
-    function loadHtmlImage(src) {
+    function loadHtmlImage(src, signal) {
+      if (signal && signal.aborted) return Promise.reject(createAbortError());
       return new Promise((resolve, reject) => {
         const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error(getMessage('svgRenderFailed')));
+        const onAbort = () => {
+          img.onload = null;
+          img.onerror = null;
+          img.src = '';
+          reject(createAbortError());
+        };
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        img.onload = () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          resolve(img);
+        };
+        img.onerror = () => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          reject(new Error(getMessage('svgRenderFailed')));
+        };
         img.src = src;
       });
     }
@@ -413,8 +478,11 @@
       height = Math.max(1, Math.round(height));
 
       // Avoid allocating enormous canvases for unusual SVGs while keeping aspect ratio.
-      const maxDimension = 8192;
-      const fitScale = Math.min(1, maxDimension / Math.max(width, height));
+      const fitScale = Math.min(
+        1,
+        MAX_IMAGE_DIMENSION / Math.max(width, height),
+        Math.sqrt(MAX_IMAGE_PIXELS / (width * height))
+      );
       if (fitScale < 1) {
         width = Math.max(1, Math.round(width * fitScale));
         height = Math.max(1, Math.round(height * fitScale));
@@ -423,15 +491,19 @@
       return { width, height };
     }
 
-    async function rasterizeSvg(svgText, targetSize) {
+    async function rasterizeSvg(svgText, targetSize, signal, isCanceled) {
+      const canceled = () => (signal && signal.aborted) || (isCanceled && isCanceled());
+      if (canceled()) throw createAbortError();
+
       const { width, height } = getSvgRasterDimensions(svgText, targetSize);
       const svgUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
       let img;
       try {
-        img = await loadHtmlImage(svgUrl);
+        img = await loadHtmlImage(svgUrl, signal);
       } finally {
         URL.revokeObjectURL(svgUrl);
       }
+      if (canceled()) throw createAbortError();
 
       const offCanvas = document.createElement('canvas');
       offCanvas.width = width;
@@ -445,15 +517,24 @@
       try {
         origData = offCtx.getImageData(0, 0, width, height);
       } catch (err) {
+        if (canceled()) throw createAbortError();
         throw new Error(getMessage('svgRasterizeFailed'));
       }
+      if (canceled()) throw createAbortError();
 
       return { width, height, originalImageData: origData, canvas: offCanvas };
     }
 
-    async function loadSvgItem(file, baseName) {
-      const svgText = ensureSvgNamespace(await readFileText(file));
-      const rendered = await rasterizeSvg(svgText, getSvgRenderTarget());
+    async function loadSvgItem(file, baseName, requestId, signal) {
+      const canceled = () => signal.aborted || requestId !== loadRequestId;
+      if (canceled()) throw createAbortError();
+
+      const svgText = ensureSvgNamespace(await readFileText(file, signal));
+      if (canceled()) throw createAbortError();
+
+      const rendered = await rasterizeSvg(svgText, getSvgRenderTarget(), signal);
+      if (canceled()) throw createAbortError();
+
       return {
         id: Math.random().toString(36).slice(2, 9),
         baseName: baseName,
@@ -477,10 +558,12 @@
 
       try {
         const results = await Promise.all(svgItems.map(item =>
-          rasterizeSvg(item.sourceSvg, targetSize)
+          rasterizeSvg(item.sourceSvg, targetSize, null, () => requestId !== svgRenderRequestId)
             .then(rendered => ({ item, rendered }))
             .catch(err => {
-              alert(getMessage('resizeError', item.origName, err.message));
+              if (requestId === svgRenderRequestId) {
+                alert(getMessage('resizeError', item.origName, err.message));
+              }
               return null;
             })
         ));
@@ -492,6 +575,9 @@
           entry.item.height = entry.rendered.height;
           entry.item.originalImageData = entry.rendered.originalImageData;
           entry.item.canvas = entry.rendered.canvas;
+          entry.item.thumbSource = null;
+          entry.item.thumbAdjustedPercent = null;
+          entry.item.thumbAdjustedData = null;
         });
         renderWorkspace();
       } finally {
@@ -512,28 +598,48 @@
         return;
       }
 
+      const requestId = loadRequestId;
       const loadPromises = validFiles.map(file => {
         return new Promise(resolve => {
+          let cancelLoad = () => {};
+          const finish = value => {
+            pendingFileLoads.delete(cancelLoad);
+            resolve(value);
+          };
+          const trackCancel = fn => {
+            cancelLoad = fn;
+            pendingFileLoads.add(fn);
+          };
           const isTga = file.name.toLowerCase().endsWith('.tga');
           const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
           const baseName = file.name.replace(/\.[^/.]+$/, '');
 
           if (isSvg) {
-            loadSvgItem(file, baseName)
-              .then(resolve)
+            const controller = new AbortController();
+            trackCancel(() => controller.abort());
+            loadSvgItem(file, baseName, requestId, controller.signal)
+              .then(finish)
               .catch(err => {
-                alert(getMessage('readError', file.name, err.message));
-                resolve(null);
+                if (requestId === loadRequestId) {
+                  alert(getMessage('readError', file.name, err.message));
+                }
+                finish(null);
               });
             return;
           }
 
           if (isTga) {
             const reader = new FileReader();
+            trackCancel(() => {
+              reader.onload = null;
+              reader.onerror = null;
+              if (reader.readyState === FileReader.LOADING) reader.abort();
+              finish(null);
+            });
             reader.onload = function(event) {
               try {
                 const decoded = decodeTGAToCanvas(event.target.result);
-                resolve({
+                finish({
                   id: Math.random().toString(36).slice(2, 9),
                   baseName: baseName,
                   origName: file.name,
@@ -544,36 +650,69 @@
                 });
               } catch (err) {
                 alert(getMessage('readError', file.name, err.message));
-                resolve(null);
+                finish(null);
               }
+            };
+            reader.onerror = () => {
+              if (requestId === loadRequestId) {
+                alert(getMessage('readError', file.name, (reader.error && reader.error.message) || getMessage('fileReadFailed')));
+              }
+              finish(null);
             };
             reader.readAsArrayBuffer(file);
           } else {
             const reader = new FileReader();
+            let img = null;
+            trackCancel(() => {
+              reader.onload = null;
+              reader.onerror = null;
+              if (reader.readyState === FileReader.LOADING) reader.abort();
+              if (img) {
+                img.onload = null;
+                img.onerror = null;
+                img.src = '';
+              }
+              finish(null);
+            });
             reader.onload = function(event) {
-              const img = new Image();
+              img = new Image();
               img.onload = function() {
-                const offCanvas = document.createElement('canvas');
-                offCanvas.width = img.width;
-                offCanvas.height = img.height;
-                const offCtx = offCanvas.getContext('2d');
-                offCtx.drawImage(img, 0, 0);
-                const origData = offCtx.getImageData(0, 0, img.width, img.height);
+                try {
+                  const width = img.naturalWidth || img.width;
+                  const height = img.naturalHeight || img.height;
+                  validateImageDimensions(width, height);
 
-                resolve({
-                  id: Math.random().toString(36).slice(2, 9),
-                  baseName: baseName,
-                  origName: file.name,
-                  width: img.width,
-                  height: img.height,
-                  originalImageData: origData,
-                  canvas: offCanvas
-                });
+                  const offCanvas = document.createElement('canvas');
+                  offCanvas.width = width;
+                  offCanvas.height = height;
+                  const offCtx = offCanvas.getContext('2d');
+                  offCtx.drawImage(img, 0, 0);
+                  const origData = offCtx.getImageData(0, 0, width, height);
+
+                  finish({
+                    id: Math.random().toString(36).slice(2, 9),
+                    baseName: baseName,
+                    origName: file.name,
+                    width: width,
+                    height: height,
+                    originalImageData: origData,
+                    canvas: offCanvas
+                  });
+                } catch (err) {
+                  alert(getMessage('readError', file.name, err.message));
+                  finish(null);
+                }
               };
               img.onerror = function() {
-                resolve(null);
+                finish(null);
               };
               img.src = event.target.result;
+            };
+            reader.onerror = () => {
+              if (requestId === loadRequestId) {
+                alert(getMessage('readError', file.name, (reader.error && reader.error.message) || getMessage('fileReadFailed')));
+              }
+              finish(null);
             };
             reader.readAsDataURL(file);
           }
@@ -581,6 +720,7 @@
       });
 
       Promise.all(loadPromises).then(results => {
+        if (requestId !== loadRequestId) return;
         const validItems = results.filter(Boolean);
         loadedItems = loadedItems.concat(validItems);
         renderWorkspace();
@@ -595,6 +735,8 @@
       workspaceSection.classList.remove('tga-hidden');
       const fmt = outputFormatSelect.value;
 
+      const percent = parseFloat(brightnessRange.value) || 0;
+
       if (loadedItems.length === 1) {
         const item = loadedItems.at(0);
         singlePreviewContainer.classList.remove('tga-hidden');
@@ -602,9 +744,14 @@
         downloadSingleBtn.classList.remove('tga-hidden');
         downloadZipBtn.classList.add('tga-hidden');
 
+        loadedItems.forEach(other => {
+          other.previewCanvas = null;
+          other.previewCtx = null;
+        });
+
         singleCanvas.width = item.width;
         singleCanvas.height = item.height;
-        singleCtx.putImageData(item.originalImageData, 0, 0);
+        singleCtx.putImageData(getAdjustedImageData(item, percent), 0, 0);
         singleFileMeta.textContent = item.origName + ' (' + item.width + 'x' + item.height + ' px)';
       } else {
         singlePreviewContainer.classList.add('tga-hidden');
@@ -621,7 +768,15 @@
 
           const thumbWrap = document.createElement('div');
           thumbWrap.className = 'tga-item-thumb tga-checker';
-          thumbWrap.appendChild(item.canvas);
+          const thumbCanvas = document.createElement('canvas');
+          const thumbData = getThumbAdjustedImageData(item, percent);
+          thumbCanvas.width = thumbData.width;
+          thumbCanvas.height = thumbData.height;
+          const thumbCtx = thumbCanvas.getContext('2d');
+          thumbCtx.putImageData(thumbData, 0, 0);
+          item.previewCanvas = thumbCanvas;
+          item.previewCtx = thumbCtx;
+          thumbWrap.appendChild(thumbCanvas);
 
           const title = document.createElement('div');
           title.className = 'tga-item-name';
@@ -668,26 +823,29 @@
 
     function applyInstantPreviewFilter() {
       const percent = parseFloat(brightnessRange.value) || 0;
-      let filterCss = 'none';
-
-      if (percent > 0) {
-        const b = 1 + (percent / 100) * 1.2;
-        const c = 1 - (percent / 100) * 0.5;
-        filterCss = 'brightness(' + b.toFixed(2) + ') contrast(' + c.toFixed(2) + ')';
-      } else if (percent < 0) {
-        const keep = 1 - (Math.abs(percent) / 100);
-        filterCss = 'brightness(' + keep.toFixed(2) + ')';
+      if (loadedItems.length === 1) {
+        const item = loadedItems[0];
+        singleCtx.putImageData(getAdjustedImageData(item, percent), 0, 0);
       }
-
-      singleCanvas.style.filter = filterCss;
       loadedItems.forEach(item => {
-        item.canvas.style.filter = filterCss;
+        if (item.previewCtx) {
+          item.previewCtx.putImageData(getThumbAdjustedImageData(item, percent), 0, 0);
+        }
+      });
+    }
+
+    let previewFrameId = 0;
+    function schedulePreviewUpdate() {
+      if (previewFrameId) return;
+      previewFrameId = requestAnimationFrame(() => {
+        previewFrameId = 0;
+        applyInstantPreviewFilter();
       });
     }
 
     brightnessRange.addEventListener('input', function() {
       brightnessNumber.value = this.value;
-      applyInstantPreviewFilter();
+      schedulePreviewUpdate();
     });
 
     brightnessNumber.addEventListener('input', function() {
@@ -696,7 +854,7 @@
       if (val < -100) val = -100;
       if (val > 100) val = 100;
       brightnessRange.value = val;
-      applyInstantPreviewFilter();
+      schedulePreviewUpdate();
     });
 
     function computeAdjustedImageData(ctx, origData, percent) {
@@ -708,28 +866,57 @@
 
       if (percent > 0) {
         for (let i = 0; i < len; i += 4) {
-          dst.set([
-            Math.round(src.at(i)     + (255 - src.at(i))     * factor),
-            Math.round(src.at(i + 1) + (255 - src.at(i + 1)) * factor),
-            Math.round(src.at(i + 2) + (255 - src.at(i + 2)) * factor),
-            src.at(i + 3)
-          ], i);
+          dst[i]     = Math.round(src[i]     + (255 - src[i])     * factor);
+          dst[i + 1] = Math.round(src[i + 1] + (255 - src[i + 1]) * factor);
+          dst[i + 2] = Math.round(src[i + 2] + (255 - src[i + 2]) * factor);
+          dst[i + 3] = src[i + 3];
         }
       } else if (percent < 0) {
         const keep = 1 - factor;
         for (let i = 0; i < len; i += 4) {
-          dst.set([
-            Math.round(src.at(i)     * keep),
-            Math.round(src.at(i + 1) * keep),
-            Math.round(src.at(i + 2) * keep),
-            src.at(i + 3)
-          ], i);
+          dst[i]     = Math.round(src[i]     * keep);
+          dst[i + 1] = Math.round(src[i + 1] * keep);
+          dst[i + 2] = Math.round(src[i + 2] * keep);
+          dst[i + 3] = src[i + 3];
         }
       } else {
         dst.set(src);
       }
 
       return output;
+    }
+
+    const THUMB_MAX_DIMENSION = 256;
+
+    function getThumbSource(item) {
+      if (!item.thumbSource) {
+        const scale = Math.min(1, THUMB_MAX_DIMENSION / Math.max(item.width, item.height));
+        const w = Math.max(1, Math.round(item.width * scale));
+        const h = Math.max(1, Math.round(item.height * scale));
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.width = w;
+        thumbCanvas.height = h;
+        const thumbCtx = thumbCanvas.getContext('2d');
+        thumbCtx.imageSmoothingQuality = 'high';
+        thumbCtx.drawImage(item.canvas, 0, 0, w, h);
+        item.thumbSource = thumbCtx.getImageData(0, 0, w, h);
+      }
+      return item.thumbSource;
+    }
+
+    function getThumbAdjustedImageData(item, percent) {
+      if (percent === 0) return getThumbSource(item);
+      if (item.thumbAdjustedPercent !== percent || !item.thumbAdjustedData) {
+        const source = getThumbSource(item);
+        item.thumbAdjustedData = computeAdjustedImageData(item.canvas.getContext('2d'), source, percent);
+        item.thumbAdjustedPercent = percent;
+      }
+      return item.thumbAdjustedData;
+    }
+
+    function getAdjustedImageData(item, percent) {
+      if (percent === 0) return item.originalImageData;
+      return computeAdjustedImageData(item.canvas.getContext('2d'), item.originalImageData, percent);
     }
 
     function getSuffix() {
@@ -740,9 +927,19 @@
     }
 
     function canvasToBlobAsync(canvas, mime, quality) {
-      return new Promise(resolve => {
-        canvas.toBlob(blob => resolve(blob), mime, quality);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error(getMessage('encodeFailed', mime)));
+        }, mime, quality);
       });
+    }
+
+    function requireBlobType(blob, mime) {
+      if (!blob || blob.type !== mime) {
+        throw new Error(getMessage('encodeFailed', mime));
+      }
+      return blob;
     }
 
     function uint8ArrayToBase64(bytes) {
@@ -771,7 +968,7 @@
       baseCanvas.width = item.width;
       baseCanvas.height = item.height;
       const baseCtx = baseCanvas.getContext('2d');
-      const adjusted = computeAdjustedImageData(baseCtx, item.originalImageData, percent);
+      const adjusted = getAdjustedImageData(item, percent);
       baseCtx.putImageData(adjusted, 0, 0);
 
       if (fmt === 'svg') {
@@ -779,7 +976,7 @@
         if (item.sourceSvg && percent === 0) {
           return { blob: new Blob([item.sourceSvg], { type: 'image/svg+xml;charset=utf-8' }), ext: 'svg' };
         }
-        const pngBlob = await canvasToBlobAsync(baseCanvas, 'image/png', 1);
+        const pngBlob = requireBlobType(await canvasToBlobAsync(baseCanvas, 'image/png', 1), 'image/png');
         const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
         const svgText = createEmbeddedRasterSvg(item.width, item.height, pngBytes);
         return { blob: new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), ext: 'svg' };
@@ -805,7 +1002,7 @@
         icoCtx.imageSmoothingQuality = 'high';
         icoCtx.drawImage(baseCanvas, 0, 0, size, size);
 
-        const pngBlob = await canvasToBlobAsync(icoCanvas, 'image/png', 1);
+        const pngBlob = requireBlobType(await canvasToBlobAsync(icoCanvas, 'image/png', 1), 'image/png');
         const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
         const icoBuf = createICOBuffer(size, pngBytes);
         return { blob: new Blob([icoBuf], { type: 'image/x-icon' }), ext: 'ico' };
@@ -820,22 +1017,40 @@
         jpgCtx.fillStyle = '#ffffff';
         jpgCtx.fillRect(0, 0, item.width, item.height);
         jpgCtx.drawImage(baseCanvas, 0, 0);
-        const blob = await canvasToBlobAsync(jpgCanvas, 'image/jpeg', quality);
+        const blob = requireBlobType(await canvasToBlobAsync(jpgCanvas, 'image/jpeg', quality), 'image/jpeg');
         return { blob: blob, ext: 'jpg' };
       }
 
       if (fmt === 'webp') {
-        const blob = await canvasToBlobAsync(baseCanvas, 'image/webp', quality);
-        return { blob: blob, ext: 'webp' };
+        let webpBlob = null;
+        try {
+          webpBlob = await canvasToBlobAsync(baseCanvas, 'image/webp', quality);
+        } catch (err) {
+          webpBlob = null;
+        }
+        if (webpBlob && webpBlob.type === 'image/webp') {
+          return { blob: webpBlob, ext: 'webp' };
+        }
+        // Some browsers silently fall back to PNG when WebP encoding is unsupported.
+        if (!webpFallbackWarned) {
+          webpFallbackWarned = true;
+          alert(getMessage('webpFallback'));
+        }
+        const pngBlob = requireBlobType(await canvasToBlobAsync(baseCanvas, 'image/png', 1), 'image/png');
+        return { blob: pngBlob, ext: 'png' };
       }
 
-      const pngBlob = await canvasToBlobAsync(baseCanvas, 'image/png', 1);
+      const pngBlob = requireBlobType(await canvasToBlobAsync(baseCanvas, 'image/png', 1), 'image/png');
       return { blob: pngBlob, ext: 'png' };
     }
     async function downloadSingleItem(item) {
-      const result = await encodeItemToTargetFormat(item);
-      const icoTag = result.ext === 'ico' ? '_' + icoSizeSelect.value + 'px' : '';
-      triggerDownload(result.blob, item.baseName + icoTag + getSuffix() + '.' + result.ext);
+      try {
+        const result = await encodeItemToTargetFormat(item);
+        const icoTag = result.ext === 'ico' ? '_' + icoSizeSelect.value + 'px' : '';
+        triggerDownload(result.blob, item.baseName + icoTag + getSuffix() + '.' + result.ext);
+      } catch (err) {
+        alert(getMessage('downloadError', item.origName, err.message));
+      }
     }
 
     downloadSingleBtn.addEventListener('click', function() {
@@ -854,26 +1069,26 @@
       setTimeout(async function() {
         try {
           const suffix = getSuffix();
-          const usedNames = new Map();
+          const usedNames = new Set();
           const zipEntries = [];
 
           for (let i = 0; i < loadedItems.length; i++) {
             const item = loadedItems.at(i);
             const result = await encodeItemToTargetFormat(item);
             const icoTag = result.ext === 'ico' ? '_' + icoSizeSelect.value + 'px' : '';
+            const baseName = item.baseName + icoTag + suffix;
 
-            let fileName = item.baseName + icoTag + suffix;
-            if (usedNames.has(fileName)) {
-              const count = usedNames.get(fileName) + 1;
-              usedNames.set(fileName, count);
-              fileName = fileName + '_' + count;
-            } else {
-              usedNames.set(fileName, 1);
+            let finalName = baseName + '.' + result.ext;
+            let count = 2;
+            while (usedNames.has(finalName)) {
+              finalName = baseName + '_' + count + '.' + result.ext;
+              count++;
             }
+            usedNames.add(finalName);
 
             const bytes = new Uint8Array(await result.blob.arrayBuffer());
             zipEntries.push({
-              name: fileName + '.' + result.ext,
+              name: finalName,
               data: bytes
             });
           }
@@ -881,6 +1096,8 @@
           const zipBlob = buildUncompressedZip(zipEntries);
           const fmt = outputFormatSelect.value;
           triggerDownload(zipBlob, 'converted_' + fmt + '_files' + suffix + '.zip');
+        } catch (err) {
+          alert(getMessage('zipError', err.message));
         } finally {
           downloadZipBtn.disabled = false;
           downloadZipBtn.innerHTML = originalHTML;
@@ -1000,6 +1217,7 @@
       }
 
       const encoder = new TextEncoder();
+      const utf8Flag = 0x0800; // General-purpose bit 11: UTF-8 encoded filenames
       const parts = [];
       const centralDir = [];
       let offset = 0;
@@ -1013,7 +1231,7 @@
         const lv = new DataView(localHeader);
         lv.setUint32(0, 0x04034b50, true);
         lv.setUint16(4, 20, true);
-        lv.setUint16(6, 0, true);
+        lv.setUint16(6, utf8Flag, true);
         lv.setUint16(8, 0, true);
         lv.setUint16(10, 0, true);
         lv.setUint16(12, 0, true);
@@ -1031,7 +1249,7 @@
         cv.setUint32(0, 0x02014b50, true);
         cv.setUint16(4, 20, true);
         cv.setUint16(6, 20, true);
-        cv.setUint16(8, 0, true);
+        cv.setUint16(8, utf8Flag, true);
         cv.setUint16(10, 0, true);
         cv.setUint16(12, 0, true);
         cv.setUint16(14, 0, true);
