@@ -3,7 +3,7 @@
   "owner": "N6REJ",
   "repo": "plg_content_imageconverter",
   "visibility": "public",
-  "generatedAt": "2026-12-30T13:54:00.972Z",
+  "generatedAt": "2026-12-31T14:06:39.060Z",
   "stats": {
     "total": 18,
     "day": 0,
@@ -17,16 +17,17 @@
   },
   "snapshots": {
     "windowDays": 180,
-    "count": 6,
+    "count": 7,
     "firstDate": "2026-12-25",
-    "lastDate": "2026-12-30",
+    "lastDate": "2026-12-31",
     "series": {
       "2026-12-25": 16,
       "2026-12-26": 16,
       "2026-12-27": 16,
       "2026-12-28": 16,
       "2026-12-29": 18,
-      "2026-12-30": 18
+      "2026-12-30": 18,
+      "2026-12-31": 18
     }
   },
   "profile": {
